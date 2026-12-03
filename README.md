@@ -18,8 +18,8 @@ with Grad-CAM, and turn it into advice a farmer can act on.
 Run the backend:
 
 ```bash
-uvicorn backend.app:app --host 0.0.0.0 --port 8000
-```
+
+```uvicorn backend.app:app --host 0.0.0.0 --port 8000
 
 | Endpoint | Purpose |
 | --- | --- |
