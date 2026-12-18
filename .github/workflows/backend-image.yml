@@ -1,0 +1,69 @@
+name: Backend image
+
+# Builds the CPU inference image, checks that it starts and answers a real
+# /predict, then publishes it to GitHub Container Registry (ghcr.io) for the
+# cloud host to pull.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "models/**"
+      - "data/transforms.py"
+      - "configs/**"
+      - "deploy/**"
+      - "outputs/checkpoints/best.pt"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements-deploy.txt"
+      - ".github/workflows/backend-image.yml"
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - "requirements-deploy.txt"
+      - "deploy/**"
+      - ".github/workflows/backend-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name (ghcr needs lower case)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agrivision-backend" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: docker build -t "$IMAGE:test" .
+
+      - name: Smoke test (model loads, /predict works, memory use)
+        run: |
+          docker run -d --name api -p 8000:8000 "$IMAGE:test"
+          for i in $(seq 1 60); do
+            if curl -fsS localhost:8000/health | grep -q '"model_loaded":true'; then break; fi
+            sleep 2
+          done
+          curl -fsS localhost:8000/health
+          echo
+          curl -fsS localhost:8000/meta | head -c 400
+          echo
+          curl -fsS -F "image=@frontend/assets/landing/healthy-tomato.jpg" \
+            localhost:8000/predict -o predict.json
+          python3 -c "import json; r = json.load(open('predict.json')); print({k: v for k, v in r.items() if 'heatmap' not in k and 'image' not in k})"
+          echo "Memory after one predict + Grad-CAM:"
+          docker stats --no-stream --format '{{.MemUsage}}' api
+          docker logs api | tail -20
+
+      - name: Push
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:test" "$IMAGE:latest"
+          docker tag "$IMAGE:test" "$IMAGE:${GITHUB_SHA::7}"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:${GITHUB_SHA::7}"
