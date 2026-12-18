@@ -1,0 +1,98 @@
+name: Backend image
+
+# Builds the CPU inference image, checks that it starts and answers a real
+# /predict, then publishes it to GitHub Container Registry (ghcr.io) for the
+# cloud host to pull.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "models/**"
+      - "data/transforms.py"
+      - "configs/**"
+      - "deploy/**"
+      - "outputs/checkpoints/best.pt"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements-deploy.txt"
+      - ".github/workflows/backend-image.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "models/**"
+      - "data/transforms.py"
+      - "configs/**"
+      - "deploy/**"
+      - "outputs/checkpoints/best.pt"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements-deploy.txt"
+      - ".github/workflows/backend-image.yml"
+  workflow_dispatch:
+
+# Two pushes to main must not publish out of order and leave :latest on the
+# older commit.
+concurrency:
+  group: backend-image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name (ghcr needs lower case)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agrivision-backend" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: docker build -t "$IMAGE:test" .
+
+      - name: Smoke test under Render free limits (512 MB RAM, 0.1 CPU)
+        run: |
+          # Same limits as Render's free instance: the run fails if the app is
+          # killed for running out of memory.
+          docker run -d --name api -p 8000:8000 -e PORT=8000 \
+            --memory=512m --memory-swap=512m --cpus=0.1 "$IMAGE:test"
+          for i in $(seq 1 180); do
+            if curl -fsS localhost:8000/health | grep -q '"model_loaded":true'; then break; fi
+            sleep 2
+          done
+          curl -fsS localhost:8000/health
+          echo
+          echo "Memory after startup:"
+          docker stats --no-stream --format '{{.MemUsage}}' api
+          curl -fsS localhost:8000/meta | head -c 400
+          echo
+          curl -fsS --max-time 300 -F "image=@frontend/assets/landing/healthy-tomato.jpg" \
+            localhost:8000/predict -o predict.json
+          python3 -c "import json; r = json.load(open('predict.json')); print({k: v for k, v in r.items() if 'heatmap' not in k and 'image' not in k})"
+          echo "Memory after one predict + Grad-CAM:"
+          docker stats --no-stream --format '{{.MemUsage}}' api
+          # A full-size phone photo (4000x3000) is the heaviest normal upload.
+          docker exec -i api python -c "from PIL import Image; \
+          Image.open('/dev/stdin').convert('RGB').resize((4000, 3000)).save('/tmp/big.jpg', quality=90)" \
+            < frontend/assets/landing/healthy-tomato.jpg
+          docker cp api:/tmp/big.jpg big.jpg
+          ls -l big.jpg
+          curl -fsS --max-time 300 -F "image=@big.jpg" localhost:8000/predict -o predict-big.json
+          python3 -c "import json; r = json.load(open('predict-big.json')); print(r['prediction'], r['confidence'], r['processing_time_ms']); assert r['heatmap'].startswith('data:image/png')"
+          echo "Memory after a 4000x3000 photo:"
+          docker stats --no-stream --format '{{.MemUsage}}' api
+          docker logs api | tail -20
+          test "$(docker inspect -f '{{.State.OOMKilled}}' api)" = "false"
+          test "$(docker inspect -f '{{.State.Running}}' api)" = "true"
+
+      - name: Push
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:test" "$IMAGE:latest"
+          docker tag "$IMAGE:test" "$IMAGE:${GITHUB_SHA::7}"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:${GITHUB_SHA::7}"
