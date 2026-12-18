@@ -114,6 +114,20 @@ class Settings(BaseSettings):
     llm_cache_ttl_seconds: int = 86400
     llm_cache_max_entries: int = 512
     llm_confidence_bucket_size: int = Field(10, ge=1, le=100)
+    # Process-wide cap on calls to the LLM provider, cache hits excluded. This
+    # is what keeps a public demo from spending the whole API quota. 0 = off.
+    llm_max_calls_per_hour: int = Field(60, ge=0)
+
+    # -- Rate limits (per client IP, per minute; 0 turns one off) --
+    rate_limit_enabled: bool = True
+    rate_limit_predict_per_minute: int = Field(10, ge=0)
+    rate_limit_report_per_minute: int = Field(10, ge=0)
+    rate_limit_feedback_per_minute: int = Field(20, ge=0)
+    # Headers the hosting proxy sets with the real client address, tried in
+    # order. Render runs behind Cloudflare, which sets CF-Connecting-IP.
+    rate_limit_ip_headers: list[str] = Field(
+        default_factory=lambda: ["cf-connecting-ip", "true-client-ip", "x-forwarded-for"]
+    )
 
     @field_validator("checkpoint_path", "dataset_root", "log_file", "feedback_dir", mode="before")
     @classmethod

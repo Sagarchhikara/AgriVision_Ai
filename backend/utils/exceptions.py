@@ -48,6 +48,24 @@ class InvalidFeedbackError(AgriVisionError):
     status_code = 422
 
 
+class InvalidReportRequestError(AgriVisionError):
+    """Raised when a report request names a class the model does not know."""
+
+    error_code = "validation_error"
+    status_code = 422
+
+
+class RateLimitedError(AgriVisionError):
+    """Raised when one client sends more requests than the per-minute limit allows."""
+
+    error_code = "rate_limited"
+    status_code = 429
+
+    def __init__(self, message: str, retry_after_seconds: int = 60):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
 class InferenceError(AgriVisionError):
     """Raised when the model/Grad-CAM pipeline fails on an otherwise-valid image."""
 
@@ -92,6 +110,22 @@ class LLMRateLimitError(ReportError):
 
     error_code = "llm_rate_limited"
     status_code = 429
+
+
+class LLMBudgetExceededError(ReportError):
+    """
+    Raised when this deployment has used its own hourly budget of LLM calls.
+
+    Shares the upstream rate-limit code: to the client it means the same thing
+    (advice is busy, try again later), whichever side set the limit.
+    """
+
+    error_code = "llm_rate_limited"
+    status_code = 429
+
+    def __init__(self, message: str, retry_after_seconds: int = 60):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
 
 
 class ReportParseError(ReportError):

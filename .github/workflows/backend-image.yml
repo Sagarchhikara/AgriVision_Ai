@@ -53,6 +53,14 @@ jobs:
       - name: Build
         run: docker build -t "$IMAGE:test" .
 
+      - name: Unit tests (inside the built image)
+        run: |
+          # The image has the app's own dependencies; only the test runner is added.
+          docker run --rm -u root \
+            -v "$PWD/tests:/app/tests:ro" -v "$PWD/pytest.ini:/app/pytest.ini:ro" \
+            "$IMAGE:test" sh -c "pip install -q pytest==9.1.1 pytest-asyncio==1.4.0 \
+            && python -m pytest -q -p no:cacheprovider tests"
+
       - name: Smoke test under Render free limits (512 MB RAM, 0.1 CPU)
         run: |
           # Same limits as Render's free instance: the run fails if the app is
@@ -84,6 +92,15 @@ jobs:
           python3 -c "import json; r = json.load(open('predict-big.json')); print(r['prediction'], r['confidence'], r['processing_time_ms']); assert r['heatmap'].startswith('data:image/png')"
           echo "Memory after a 4000x3000 photo:"
           docker stats --no-stream --format '{{.MemUsage}}' api
+          echo "Per-client limit on /report (10 a minute):"
+          body='{"predicted_class":"Tomato___healthy","confidence":0.95,"top_k":[{"class_name":"Tomato___healthy","confidence":0.95}]}'
+          codes=""
+          for i in $(seq 1 11); do
+            codes="$codes $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+              -H 'CF-Connecting-IP: 203.0.113.7' -d "$body" localhost:8000/report)"
+          done
+          echo "$codes"
+          test "$codes" = " 200 200 200 200 200 200 200 200 200 200 429"
           docker logs api | tail -20
           test "$(docker inspect -f '{{.State.OOMKilled}}' api)" = "false"
           test "$(docker inspect -f '{{.State.Running}}' api)" = "true"

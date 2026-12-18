@@ -73,6 +73,6 @@ Push to `main`. Render rebuilds and redeploys the backend when a file the image 
 
 - **Slow on free:** 0.1 CPU makes each prediction with Grad-CAM take several seconds, and waking from sleep takes about a minute. Open the site a minute before a demo.
 - **Feedback is not kept:** `/feedback` writes to the container's disk, which Render wipes on every restart, deploy or sleep. Move it to a database before relying on it.
-- **No rate limiting** on `/predict`, `/report` or `/feedback`. Gemini usage is the main cost risk; keep a quota on the Gemini key.
+- **Rate limits:** each visitor gets 10 checks a minute on `/predict` and `/report` and 20 on `/feedback`, then a 429 with `Retry-After`. Visitors are told apart by `CF-Connecting-IP`, `True-Client-IP` or `X-Forwarded-For` (set `AGRIVISION_RATE_LIMIT_IP_HEADERS` to change). These headers can be faked by anyone calling the API directly, so the real guard on Gemini cost is a global cap of `AGRIVISION_LLM_MAX_CALLS_PER_HOUR` (default 60) uncached Gemini calls an hour. Reports are cached for 24 hours by disease, confidence band and language, so repeats never reach Gemini. Keep a spending cap on the Gemini key as well.
 - **Field accuracy is 56.9%** on real field photos (see `HANDOVER.md`), so present it as a demo, not farmer advice.
 - **Other hosts:** the same image runs on Google Cloud Run or any container host. The workflow also publishes it to `ghcr.io/sagarchhikara/agrivision-backend` on each push to `main`, tagged `:latest` and with the 7-character commit.

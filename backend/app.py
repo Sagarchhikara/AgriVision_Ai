@@ -38,7 +38,13 @@ from backend.services.inference import InferenceService
 from backend.services.llm import build_provider
 from backend.services.report_cache import build_cache
 from backend.services.report_service import ReportService
-from backend.utils.exceptions import AgriVisionError, ImageValidationError
+from backend.core.rate_limit import RateLimiters
+from backend.utils.exceptions import (
+    AgriVisionError,
+    ImageValidationError,
+    LLMBudgetExceededError,
+    RateLimitedError,
+)
 
 logger = get_logger(__name__)
 
@@ -99,6 +105,18 @@ def _register_exception_handlers(app: FastAPI) -> None:
             status_code=exc.status_code,
             content=ErrorResponse(error=exc.error_code, detail=str(exc)).model_dump(),
         )
+
+    async def _rate_limited(request: Request, exc: RateLimitedError | LLMBudgetExceededError) -> JSONResponse:
+        # Expected under load, so a warning without a traceback.
+        logger.warning("Rate limited [%s] on %s: %s", exc.error_code, request.url.path, exc)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=ErrorResponse(error=exc.error_code, detail=str(exc)).model_dump(),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
+
+    app.add_exception_handler(RateLimitedError, _rate_limited)
+    app.add_exception_handler(LLMBudgetExceededError, _rate_limited)
 
     @app.exception_handler(AgriVisionError)
     async def handle_agrivision_error(request: Request, exc: AgriVisionError) -> JSONResponse:
@@ -161,9 +179,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
+        expose_headers=["Retry-After"],
     )
 
     _register_exception_handlers(app)
+    # Built here, not in the lifespan, so the limits also apply in tests that
+    # skip the lifespan (and so each app gets its own counts).
+    app.state.rate_limiters = RateLimiters(settings)
 
     app.include_router(system_routes.router)
     app.include_router(predict_routes.router)

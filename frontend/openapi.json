@@ -382,6 +382,7 @@
               "llm_provider_error",
               "llm_timeout",
               "llm_rate_limited",
+              "rate_limited",
               "report_parse_error",
               "validation_error",
               "internal_error"
