@@ -1,0 +1,31 @@
+# Render Blueprint for the AgriVision_Ai backend (free web service).
+# Render builds the Dockerfile in this repo and redeploys on each push to main.
+# Values marked sync: false are asked for once, when the Blueprint is created.
+services:
+  - type: web
+    name: agrivision-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - backend/**
+        - models/**
+        - data/transforms.py
+        - configs/**
+        - deploy/**
+        - outputs/checkpoints/best.pt
+        - Dockerfile
+        - .dockerignore
+        - requirements-deploy.txt
+    envVars:
+      - key: AGRIVISION_LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AGRIVISION_CORS_ORIGINS
+        sync: false
