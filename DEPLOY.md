@@ -9,18 +9,18 @@ browser ──> Vercel (Next.js, frontend/) ──fetch──> Azure Container A
 
 ## Why this setup
 
-The backend needs roughly 1 to 1.5 GB of RAM (torch + timm + Grad-CAM) and a real CPU, because each request runs a forward pass plus a backward pass for the heatmap. The GitHub Actions smoke test prints the real figure after one `/predict`.
+Measured in the GitHub Actions smoke test (Dec 18, 2026): the container uses about **490 MB of RAM** after loading the model and serving one `/predict` with Grad-CAM, and that request took about 220 ms on a GitHub runner CPU. That rules out the 512 MB free tiers (no headroom, and 0.1 CPU would make each request several times slower), but fits comfortably in 1 GiB.
 
 | Host | Free tier for this backend (checked Dec 2026) | Verdict |
 | --- | --- | --- |
-| Azure Container Apps + Azure for Students | $100 credit, no card; monthly free grant of 180,000 vCPU-s, 360,000 GiB-s, 2M requests; up to 2 GiB per container on 1 vCPU; scales to zero | **Chosen** |
+| Azure Container Apps + Azure for Students | $100 credit, no card; monthly free grant of 180,000 vCPU-s, 360,000 GiB-s, 2M requests; 0.5 vCPU with 1 GiB per container; scales to zero | **Chosen** |
 | Google Cloud Run | Same free grant size, scales to zero, but needs a billing account with a card | Good fallback, same image |
 | Render free | 512 MB RAM, 0.1 CPU, sleeps after 15 min | Too small, likely out of memory |
 | Railway free | 0.5 GB RAM per service, $5/month credit | Too small |
 | Koyeb free | 512 MB RAM, 0.1 vCPU | Too small |
 | Hugging Face Spaces | Docker Spaces on free CPU now need a PRO subscription for new Spaces | Paid |
 
-At 1 vCPU and 2 GiB, the free grant covers about 50 active hours a month. Because the app scales to zero when idle, a portfolio demo stays inside it; anything beyond comes out of the student credit.
+At 0.5 vCPU and 1 GiB, the free grant covers about 100 active hours a month. Because the app scales to zero when idle, a portfolio demo stays inside it; anything beyond comes out of the student credit.
 
 **Model weights:** `outputs/checkpoints/best.pt` (49 MB) is already committed, so it is baked into the image. No separate model hosting is needed. If it ever grows past GitHub's 100 MB file limit, move it to a Hugging Face model repo and download it at startup.
 
@@ -69,7 +69,7 @@ az containerapp create \
   --environment agrivision-env \
   --image ghcr.io/sagarchhikara/agrivision-backend:latest \
   --target-port 8000 --ingress external \
-  --cpu 1.0 --memory 2.0Gi \
+  --cpu 0.5 --memory 1.0Gi \
   --min-replicas 0 --max-replicas 1 \
   --secrets gemini-key=PASTE_YOUR_GEMINI_KEY \
   --env-vars AGRIVISION_LLM_PROVIDER=gemini GEMINI_API_KEY=secretref:gemini-key \
