@@ -20,6 +20,7 @@ import time
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 
 from backend.api.deps import get_gradcam_service, get_inference_service, get_report_service
+from backend.core.rate_limit import rate_limit
 from backend.core.config import Settings, get_settings
 from backend.core.logging import get_logger
 from backend.schemas.prediction import ClassPrediction, ErrorResponse
@@ -37,6 +38,7 @@ router = APIRouter(tags=["prediction"])
 
 @router.post(
     "/predict",
+    dependencies=[Depends(rate_limit("predict"))],
     response_model=PredictWithReportResponse,
     # Drops the null report/report_error keys, so a plain /predict returns
     # exactly the body it did before the report layer existed.
@@ -44,6 +46,7 @@ router = APIRouter(tags=["prediction"])
     responses={
         400: {"model": ErrorResponse, "description": "Corrupt or empty image."},
         413: {"model": ErrorResponse, "description": "Image exceeds the upload size limit."},
+        429: {"model": ErrorResponse, "description": "Too many requests from this client."},
         415: {"model": ErrorResponse, "description": "Not an accepted image type (JPEG, PNG, WebP)."},
         422: {"model": ErrorResponse, "description": "Invalid query parameters, e.g. an unsupported language."},
         500: {"model": ErrorResponse, "description": "Model or Grad-CAM inference failure."},

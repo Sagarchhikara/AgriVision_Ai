@@ -17,11 +17,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from backend.api.deps import get_report_service
+from backend.api.deps import get_inference_service, get_report_service
+from backend.core.config import Settings, get_settings
 from backend.core.logging import get_logger
+from backend.core.rate_limit import rate_limit
 from backend.schemas.prediction import ErrorResponse
 from backend.schemas.report import ReportRequest, ReportResponse
+from backend.services.inference import InferenceService
 from backend.services.report_service import ReportService
+from backend.utils.exceptions import InvalidReportRequestError
 
 logger = get_logger(__name__)
 
@@ -30,10 +34,11 @@ router = APIRouter(tags=["report"])
 
 @router.post(
     "/report",
+    dependencies=[Depends(rate_limit("report"))],
     response_model=ReportResponse,
     responses={
-        422: {"model": ErrorResponse, "description": "Malformed request, e.g. an unsupported language."},
-        429: {"model": ErrorResponse, "description": "Upstream LLM rate limit hit."},
+        422: {"model": ErrorResponse, "description": "Malformed request, e.g. an unsupported language or a class the model does not know."},
+        429: {"model": ErrorResponse, "description": "Too many requests, or the LLM rate limit or hourly budget was hit."},
         502: {"model": ErrorResponse, "description": "LLM provider failed or returned unusable output."},
         503: {"model": ErrorResponse, "description": "Report generation is disabled on this deployment."},
         504: {"model": ErrorResponse, "description": "LLM provider timed out."},
@@ -54,7 +59,10 @@ router = APIRouter(tags=["report"])
 async def generate_report(
     payload: ReportRequest,
     report_service: ReportService = Depends(get_report_service),
+    inference_service: InferenceService = Depends(get_inference_service),
+    settings: Settings = Depends(get_settings),
 ) -> ReportResponse:
+    _check_matches_model(payload, inference_service.class_names, settings.top_k)
     result = await report_service.generate(payload)
 
     logger.info(
@@ -70,3 +78,20 @@ async def generate_report(
         prompt_version=result.prompt_version,
         generation_time_ms=result.generation_time_ms,
     )
+
+
+def _check_matches_model(payload: ReportRequest, class_names: list[str], top_k: int) -> None:
+    """
+    Accept only predictions this model could have made.
+
+    The request body goes into the LLM prompt and the cache key, so free text
+    here would let any caller write their own prompt and dodge the cache with
+    endless new keys. Real requests come from /predict, so they always use the
+    model's own class names and at most `top_k` candidates.
+    """
+    if len(payload.top_k) > top_k:
+        raise InvalidReportRequestError(f"top_k may list at most {top_k} classes.")
+    named = {payload.predicted_class, *(item.class_name for item in payload.top_k)}
+    unknown = sorted(named - set(class_names))
+    if unknown:
+        raise InvalidReportRequestError(f"Unknown class name(s): {', '.join(unknown)}.")

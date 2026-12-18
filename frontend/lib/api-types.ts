@@ -181,7 +181,7 @@ export interface components {
              * @description Short machine-readable error code, e.g. 'invalid_image'.
              * @enum {string}
              */
-            error: "invalid_image" | "image_too_large" | "unsupported_image_type" | "invalid_feedback" | "inference_error" | "report_error" | "report_disabled" | "llm_configuration_error" | "llm_provider_error" | "llm_timeout" | "llm_rate_limited" | "report_parse_error" | "validation_error" | "internal_error";
+            error: "invalid_image" | "image_too_large" | "unsupported_image_type" | "invalid_feedback" | "inference_error" | "report_error" | "report_disabled" | "llm_configuration_error" | "llm_provider_error" | "llm_timeout" | "llm_rate_limited" | "rate_limited" | "report_parse_error" | "validation_error" | "internal_error";
             /**
              * Detail
              * @description Human-readable explanation of what went wrong.

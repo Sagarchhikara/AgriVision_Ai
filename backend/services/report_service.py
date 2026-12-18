@@ -22,6 +22,7 @@ Design notes
 from __future__ import annotations
 
 import json
+import math
 import time
 from dataclasses import dataclass
 
@@ -29,6 +30,7 @@ from pydantic import ValidationError
 
 from backend.core.config import Settings
 from backend.core.logging import get_logger
+from backend.core.rate_limit import SlidingWindowLimiter
 from backend.schemas.report import ReportRequest, ReportSchema
 from backend.services.llm.base import LLMProvider
 from backend.services.report_cache import ReportCache, build_cache_key
@@ -40,7 +42,7 @@ from backend.services.report_prompts import (
     build_user_prompt,
     parse_class_name,
 )
-from backend.utils.exceptions import ReportDisabledError, ReportParseError
+from backend.utils.exceptions import LLMBudgetExceededError, ReportDisabledError, ReportParseError
 
 logger = get_logger(__name__)
 
@@ -80,6 +82,22 @@ class ReportService:
         self.settings = settings
         self.provider = provider
         self.cache = cache
+        # One process-wide window, so it holds whoever the callers claim to be.
+        self._llm_budget = SlidingWindowLimiter(settings.llm_max_calls_per_hour, 3600.0)
+
+    async def _call_provider(self, user_prompt: str) -> str:
+        """Call the LLM, counting the call against the hourly budget first."""
+        retry_after = self._llm_budget.hit("llm")
+        if retry_after is not None:
+            logger.warning(
+                "LLM hourly budget of %d calls used up; refusing for %.0fs",
+                self.settings.llm_max_calls_per_hour, retry_after,
+            )
+            raise LLMBudgetExceededError(
+                "Advice is busy right now. Please try again later.",
+                retry_after_seconds=max(1, math.ceil(retry_after)),
+            )
+        return await self.provider.generate(SYSTEM_PROMPT, user_prompt)
 
     def _select_variant(self, predicted_class: str, confidence: float) -> PromptVariant:
         """
@@ -103,6 +121,7 @@ class ReportService:
             ReportDisabledError: the LLM layer is switched off in config.
             ReportParseError: the model's output failed validation twice.
             LLMProviderError / LLMTimeoutError / LLMRateLimitError: upstream failures.
+            LLMBudgetExceededError: this deployment's hourly LLM call budget is used up.
         """
         if not self.settings.llm_enabled:
             raise ReportDisabledError("Report generation is disabled on this deployment.")
@@ -166,7 +185,7 @@ class ReportService:
 
     async def _generate_validated(self, user_prompt: str) -> ReportSchema:
         """Call the provider and validate its output, retrying once on bad output."""
-        raw = await self.provider.generate(SYSTEM_PROMPT, user_prompt)
+        raw = await self._call_provider(user_prompt)
         try:
             return _parse_report(raw)
         except (ValueError, ValidationError) as exc:
@@ -176,7 +195,7 @@ class ReportService:
             logger.warning("Report output failed validation, retrying once: %s", first_error)
 
         retry_prompt = user_prompt + build_retry_suffix(first_error)
-        raw = await self.provider.generate(SYSTEM_PROMPT, retry_prompt)
+        raw = await self._call_provider(retry_prompt)
         try:
             return _parse_report(raw)
         except (ValueError, ValidationError) as second_error:

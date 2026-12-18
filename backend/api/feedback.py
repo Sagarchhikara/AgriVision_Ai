@@ -17,6 +17,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from backend.api.deps import get_feedback_store, get_inference_service
+from backend.core.rate_limit import rate_limit
 from backend.schemas.feedback import FeedbackRequest, FeedbackResponse
 from backend.schemas.prediction import ErrorResponse
 from backend.services.feedback_store import FeedbackStore
@@ -28,9 +29,11 @@ router = APIRouter(tags=["feedback"])
 
 @router.post(
     "/feedback",
+    dependencies=[Depends(rate_limit("feedback"))],
     response_model=FeedbackResponse,
     responses={
         422: {"model": ErrorResponse, "description": "Malformed feedback, or a class name the model does not know."},
+        429: {"model": ErrorResponse, "description": "Too many requests from this client."},
     },
     summary="Record whether a diagnosis was correct",
     description=(

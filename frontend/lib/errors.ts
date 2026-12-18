@@ -32,6 +32,7 @@ const MESSAGE_KEY: Record<AppErrorCode, MessageKey> = {
   llm_timeout: "reportUnavailable",
   report_parse_error: "reportUnavailable",
   llm_rate_limited: "busy",
+  rate_limited: "busy",
   validation_error: "unexpected",
   internal_error: "unexpected",
   // Client: no usable response

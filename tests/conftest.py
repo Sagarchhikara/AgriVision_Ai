@@ -127,10 +127,23 @@ def client_for():
 
     def _build(service: ReportService) -> TestClient:
         app.dependency_overrides[get_report_service] = lambda: service
+        # /report checks class names against the model; a test that brings its
+        # own model fake has already set this, so only fill the gap.
+        app.dependency_overrides.setdefault(get_inference_service, FakeInferenceService)
         return TestClient(app)
 
     yield _build
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """Per-client limits live on the shared app; start every test with clean counts."""
+    from backend.app import app
+
+    app.state.rate_limiters.reset()
+    yield
+    app.state.rate_limiters.reset()
 
 
 @pytest.fixture
