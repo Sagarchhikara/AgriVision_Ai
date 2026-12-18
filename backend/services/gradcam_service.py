@@ -83,7 +83,10 @@ class GradCAMService:
         """
         model = self.inference_service.model
         device = self.inference_service.device
-        tensor = input_tensor.to(device)
+        # The model's weights don't require grad (see InferenceService), so the
+        # input must: that is what builds the graph Grad-CAM backpropagates
+        # through to the target layer.
+        tensor = input_tensor.to(device).detach().clone().requires_grad_(True)
 
         targets = [ClassifierOutputTarget(target_class_idx)]
 

@@ -17,6 +17,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     # Fewer glibc malloc arenas: keeps resident memory near what Python
     # actually uses, which matters under Render's 512 MB free limit.
     MALLOC_ARENA_MAX=2 \
+    MALLOC_TRIM_THRESHOLD_=131072 \
     AGRIVISION_DEVICE=cpu
 
 # opencv-python (a grad-cam dependency) needs these shared libraries.

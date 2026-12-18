@@ -124,6 +124,11 @@ class InferenceService:
 
         model.to(self.device)
         model.eval()
+        # Serving never trains, so the weights need no gradients. Grad-CAM only
+        # needs gradients of the target layer's activations, which it still
+        # gets (GradCAMService marks its input as requiring grad). Skipping the
+        # weight gradients saves memory on small hosts such as Render's 512 MB.
+        model.requires_grad_(False)
 
         epoch, best_acc = checkpoint.get("epoch"), checkpoint.get("best_acc")
         if epoch is not None and best_acc is not None:

@@ -74,6 +74,16 @@ jobs:
           python3 -c "import json; r = json.load(open('predict.json')); print({k: v for k, v in r.items() if 'heatmap' not in k and 'image' not in k})"
           echo "Memory after one predict + Grad-CAM:"
           docker stats --no-stream --format '{{.MemUsage}}' api
+          # A full-size phone photo (4000x3000) is the heaviest normal upload.
+          docker exec -i api python -c "from PIL import Image; \
+          Image.open('/dev/stdin').convert('RGB').resize((4000, 3000)).save('/tmp/big.jpg', quality=90)" \
+            < frontend/assets/landing/healthy-tomato.jpg
+          docker cp api:/tmp/big.jpg big.jpg
+          ls -l big.jpg
+          curl -fsS --max-time 300 -F "image=@big.jpg" localhost:8000/predict -o predict-big.json
+          python3 -c "import json; r = json.load(open('predict-big.json')); print(r['prediction'], r['confidence'], r['processing_time_ms']); assert r['heatmap'].startswith('data:image/png')"
+          echo "Memory after a 4000x3000 photo:"
+          docker stats --no-stream --format '{{.MemUsage}}' api
           docker logs api | tail -20
           test "$(docker inspect -f '{{.State.OOMKilled}}' api)" = "false"
           test "$(docker inspect -f '{{.State.Running}}' api)" = "true"
