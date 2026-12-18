@@ -103,11 +103,11 @@ Then open the Vercel URL and check a leaf photo end to end (prediction, heatmap,
 
 ## Updating
 
-Push to `main`: the workflow publishes a new `:latest`. Roll it out with:
+Push to `main`: the workflow publishes `:latest` and a tag with the first 7 characters of the commit (for example `:df0f4ba`). Roll out by the commit tag, because Azure doesn't make a new revision when the image string stays `:latest`. The tag is the commit shown on the workflow run, or listed under the `agrivision-backend` package on GitHub.
 
 ```bash
 az containerapp update --name agrivision-api --resource-group agrivision-rg \
-  --image ghcr.io/sagarchhikara/agrivision-backend:latest
+  --image ghcr.io/sagarchhikara/agrivision-backend:<7-char-commit>
 ```
 
 Vercel redeploys the frontend on every push by itself.

@@ -19,11 +19,23 @@ on:
       - ".github/workflows/backend-image.yml"
   pull_request:
     paths:
-      - "Dockerfile"
-      - "requirements-deploy.txt"
+      - "backend/**"
+      - "models/**"
+      - "data/transforms.py"
+      - "configs/**"
       - "deploy/**"
+      - "outputs/checkpoints/best.pt"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements-deploy.txt"
       - ".github/workflows/backend-image.yml"
   workflow_dispatch:
+
+# Two pushes to main must not publish out of order and leave :latest on the
+# older commit.
+concurrency:
+  group: backend-image-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
