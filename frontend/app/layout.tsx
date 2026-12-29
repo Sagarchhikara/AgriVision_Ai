@@ -1,3 +1,5 @@
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { Metadata, Viewport } from "next";
 import { Inter, Manrope } from "next/font/google";
 
@@ -26,6 +28,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <LocaleHtml className={`${inter.variable} ${manrope.variable}`}>
       <body className="min-h-dvh">
         <AnalysisProvider>{children}</AnalysisProvider>
+        {/* Vercel visitor counts and page speed. They do nothing outside a Vercel deployment. */}
+        <Analytics />
+        <SpeedInsights />
       </body>
     </LocaleHtml>
   );

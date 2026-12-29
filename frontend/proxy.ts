@@ -21,5 +21,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next|icon.svg|favicon.ico).*)"],
+  // _vercel serves the analytics scripts, so it must not get a locale prefix.
+  matcher: ["/((?!_next|_vercel|icon.svg|favicon.ico).*)"],
 };
